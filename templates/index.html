@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SGTB Khalsa College - Seating Plan & Memo Generator</title>
+  <style>
+    * { box-sizing: border-box; font-family: "Segoe UI", Calibri, sans-serif; }
+    body { margin: 0; background: #f1f5f9; color: #1e293b; }
+    .banner { background: #1a365d; color: #fff; padding: 20px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+    .banner h1 { margin: 0; font-size: 22px; }
+    .banner p { margin: 5px 0 0; color: #cbd5e1; font-size: 15px; }
+    .container { max-width: 820px; margin: 28px auto; background: #fff; padding: 28px; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 650px) { .grid { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; }
+    label { font-weight: 700; font-size: 13px; margin-bottom: 6px; color: #334155; }
+    input, select { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; background: #f8fafc; }
+    input[type="file"] { background: #fff; padding: 8px; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 22px 0; }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-top: 10px; }
+    button { padding: 12px 10px; border: none; border-radius: 6px; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; transition: opacity 0.2s; }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-blue { background: #2b6cb0; }
+    .btn-lblue { background: #3182ce; }
+    .btn-green { background: #2f855a; }
+    .btn-red { background: #9b2c2c; }
+    .btn-amber { background: #b7791f; }
+    .log-box { margin-top: 20px; background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 6px; font-family: Consolas, monospace; font-size: 13px; min-height: 85px; white-space: pre-wrap; }
+    .footer { text-align: center; padding: 16px; color: #64748b; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <h1>SGTB Khalsa College Sri Anandpur Sahib</h1>
+    <p>Examination Seating Plan &amp; Memo Generator (Web Edition)</p>
+  </div>
+
+  <div class="container">
+    <form id="examForm">
+      <div class="grid">
+        <div class="field">
+          <label>Input File (Students .xlsx) *</label>
+          <input type="file" id="students_file" name="students_file" accept=".xlsx,.xls" required />
+        </div>
+        <div class="field">
+          <label>Rooms File (Rooms.xlsx — required for Seating)</label>
+          <input type="file" id="rooms_file" name="rooms_file" accept=".xlsx,.xls" />
+        </div>
+      </div>
+
+      <hr />
+
+      <div class="grid">
+        <div class="field">
+          <label>Name of Examination</label>
+          <input type="text" name="exam_name" value="MST-II" required />
+        </div>
+        <div class="field">
+          <label>Examination Center</label>
+          <select name="exam_center">
+            <option value="New Building">New Building</option>
+            <option value="Hostel Building">Hostel Building</option>
+            <option value="Center A">Center A</option>
+            <option value="Center B">Center B</option>
+            <option value="Center C">Center C</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Date of Examination</label>
+          <input type="text" name="exam_date" value="20-Nov-2026" required />
+        </div>
+        <div class="field">
+          <label>Exam Start Timing</label>
+          <input type="text" name="exam_time" value="10AM" required />
+        </div>
+      </div>
+
+      <hr />
+
+      <div class="actions">
+        <button type="button" class="btn-blue" onclick="submitAction('/api/seating-excel', true, true)">Seating (Excel)</button>
+        <button type="button" class="btn-lblue" onclick="submitAction('/api/seating-pdf', true, false)">Seating (PDF)</button>
+        <button type="button" class="btn-green" onclick="submitAction('/api/memo-excel', false, true)">Memo (Excel)</button>
+        <button type="button" class="btn-red" onclick="submitAction('/api/memo-pdf', false, false)">Memo (PDF)</button>
+        <button type="button" class="btn-amber" onclick="submitAction('/api/google-sheet-ready', false, true)">Google Sheet Ready</button>
+      </div>
+    </form>
+
+    <div class="log-box" id="logBox">Ready. Upload your Excel file(s) and click an action button above.</div>
+  </div>
+
+  <div class="footer">Developed by BitByte4Me &copy; All Rights Reserved</div>
+
+  <script>
+    const logBox = document.getElementById("logBox");
+    function log(msg) {
+      const time = new Date().toLocaleTimeString();
+      logBox.textContent += `\n[${time}] ${msg}`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    async function submitAction(endpoint, needsRooms, isFileDownload) {
+      const form = document.getElementById("examForm");
+      const studentsInput = document.getElementById("students_file");
+      const roomsInput = document.getElementById("rooms_file");
+
+      if (!studentsInput.files.length) {
+        alert("Please select the Students Excel file first.");
+        return;
+      }
+      if (needsRooms && !roomsInput.files.length) {
+        alert("Please select the Rooms Excel file for Seating Plan generation.");
+        return;
+      }
+
+      const buttons = document.querySelectorAll("button");
+      buttons.forEach(b => b.disabled = true);
+      log(`Processing request (${endpoint})...`);
+
+      try {
+        const formData = new FormData(form);
+        const response = await fetch(endpoint, { method: "POST", body: formData });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({ detail: response.statusText }));
+          throw new Error(errData.detail || "Server error");
+        }
+
+        if (isFileDownload) {
+          const blob = await response.blob();
+          const disposition = response.headers.get("Content-Disposition") || "";
+          const match = disposition.match(/filename="?([^"]+)"?/);
+          const filename = match ? match[1] : "output.xlsx";
+
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+          log(`✅ Downloaded: ${filename}`);
+        } else {
+          const htmlContent = await response.text();
+          const win = window.open("", "_blank");
+          win.document.open();
+          win.document.write(htmlContent);
+          win.document.close();
+          log(`✅ Opened PDF print view in a new tab.`);
+        }
+      } catch (err) {
+        log(`❌ Error: ${err.message}`);
+        alert(`Error: ${err.message}`);
+      } finally {
+        buttons.forEach(b => b.disabled = false);
+      }
+    }
+  </script>
+</body>
+</html>
